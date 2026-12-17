@@ -83,7 +83,7 @@ jobs:
           cp out/arch/arm64/boot/Image.gz anykernel3/
           sed -i 's/kernel.string=.*/kernel.string=Hydrogen v3.3 ReSukiSU A17BPF (uname 4.19.357) by fuchen365/' anykernel3/anykernel.sh
           (cd anykernel3 && zip -r9 ../Hydrogen-v3.3-ReSukiSU-A17BPF.zip . -x '*.git*')
-          ls -lh ../Hydrogen-v3.3-ReSukiSU-A17BPF.zip
+          ls -lh Hydrogen-v3.3-ReSukiSU-A17BPF.zip
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
