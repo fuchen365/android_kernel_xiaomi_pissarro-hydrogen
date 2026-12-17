@@ -1195,8 +1195,20 @@ SYSCALL_DEFINE1(newuname, struct new_utsname __user *, name)
 
 	down_read(&uts_sem);
 	memcpy(&tmp, utsname(), sizeof(tmp));
+#ifdef CONFIG_KSU_SUSFS_SPOOF_UNAME
+	if (static_branch_likely(&susfs_is_uname_spoof_buffer_set))
+		susfs_spoof_uname(&tmp);
+#endif
+	/*
+	 * Keep the per-process fake release AFTER susfs_spoof_uname(), so that
+	 * SUSFS uname spoofing (e.g. the default "default/default" config, which
+	 * copies the real 4.14 release) can no longer overwrite it. Android 17
+	 * netbpfload refuses kernels < 4.19 ("Android V requires kernel 4.19.")
+	 * and reboots with bpfloader-failed.
+	 */
 	if (!strncmp(current->comm, "bpfloader", 9) ||
 	    !strncmp(current->comm, "netbpfload", 10) ||
+	    !strncmp(current->comm, "uprobestatsbpfl", 15) ||
 	    !strncmp(current->comm, "netd", 4)) {
 		if (current_uid().val == 0) {
 			strcpy(tmp.release, "5.10.239");
@@ -1204,10 +1216,6 @@ SYSCALL_DEFINE1(newuname, struct new_utsname __user *, name)
 				 current->comm, current->pid, tmp.release);
 		}
 	}
-#ifdef CONFIG_KSU_SUSFS_SPOOF_UNAME
-	if (static_branch_likely(&susfs_is_uname_spoof_buffer_set))
-		susfs_spoof_uname(&tmp);
-#endif
 	up_read(&uts_sem);
 	if (copy_to_user(name, &tmp, sizeof(tmp)))
 		return -EFAULT;

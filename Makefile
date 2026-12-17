@@ -1395,15 +1395,6 @@ else
 	UTS_RELEASE=$(KERNELRELEASE)
 endif
 
-# --- A17 BPF boot fix (uname only) ---
-# Android 17 netbpfload (tethering APEX) hard-refuses kernels reporting
-# < 4.19 with "Android V requires kernel 4.19" -> reboot bpfloader-failed,
-# before any BPF program loads. Hydrogen 4.14 already carries the BPF
-# helpers, so only make uname() report 4.19.x. Keep VERSION/PATCHLEVEL/
-# SUBLEVEL untouched so LINUX_VERSION_CODE and all #if stay 4.14.357.
-UTS_RELEASE := 4.19.357-Hydrogen-v3.3-ReSukiSU-A17BPF
-# -------------------------------------
-
 define filechk_utsrelease.h
 	if [ `echo -n "$(UTS_RELEASE)" | wc -c ` -gt $(uts_len) ]; then \
 		echo '"$(UTS_RELEASE)" exceeds $(uts_len) characters' >&2;    \

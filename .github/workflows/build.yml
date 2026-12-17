@@ -81,7 +81,7 @@ jobs:
           cp prebuilts/dtbo.img anykernel3/
           cp prebuilts/dtb.img anykernel3/
           cp out/arch/arm64/boot/Image.gz anykernel3/
-          sed -i 's/kernel.string=.*/kernel.string=Hydrogen v3.3 ReSukiSU A17BPF (uname 4.19.357) by fuchen365/' anykernel3/anykernel.sh
+          sed -i 's/kernel.string=.*/kernel.string=Hydrogen v3.3 ReSukiSU A17BPF (SUSFS uname order fix) by fuchen365/' anykernel3/anykernel.sh
           (cd anykernel3 && zip -r9 ../Hydrogen-v3.3-ReSukiSU-A17BPF.zip . -x '*.git*')
           ls -lh Hydrogen-v3.3-ReSukiSU-A17BPF.zip
 
