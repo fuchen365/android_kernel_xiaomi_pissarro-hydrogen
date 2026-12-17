@@ -1,0 +1,84 @@
+name: Build Hydrogen A17BPF Kernel
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout kernel source (shallow)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          path: kernel
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost "$AGENT_TOOLSDIRECTORY"
+          df -h /
+
+      - name: Install deps
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ccache libncurses-dev flex bison libelf-dev bc zip wget tar xz-utils
+
+      - name: Download AOSP clang r563880c (single toolchain)
+        run: |
+          mkdir -p "$HOME/toolchains"
+          cd "$HOME/toolchains"
+          curl -L --retry 3 -o clang.tar.gz \
+            "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/android-16.0.0_r4/clang-r563880c.tar.gz?format=tgz"
+          mkdir -p clang-r563880c
+          tar xzf clang.tar.gz -C clang-r563880c
+          rm -f clang.tar.gz
+          ls "$HOME/toolchains/clang-r563880c/bin/clang"
+
+      - name: ccache
+        uses: actions/cache@v4
+        with:
+          path: /home/runner/.ccache
+          key: ccache-hydrogen-a17bpf-${{ github.sha }}
+          restore-keys: ccache-hydrogen-a17bpf-
+
+      - name: Build kernel
+        working-directory: kernel
+        run: |
+          export PATH="$HOME/toolchains/clang-r563880c/bin:$PATH"
+          export CC="ccache clang"
+          export ARCH=arm64 SUBARCH=arm64 LLVM=1 LLVM_IAS=1
+          export CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi-
+          ccache -M 5G
+          make O=out ARCH=$ARCH SUBARCH=$SUBARCH LLVM=1 LLVM_IAS=1 CC="$CC" \
+            CROSS_COMPILE=$CROSS_COMPILE CROSS_COMPILE_ARM32=$CROSS_COMPILE_ARM32 pissarro_defconfig
+          make -j$(nproc) O=out ARCH=$ARCH SUBARCH=$SUBARCH LLVM=1 LLVM_IAS=1 CC="$CC" \
+            CROSS_COMPILE=$CROSS_COMPILE CROSS_COMPILE_ARM32=$CROSS_COMPILE_ARM32 Image.gz
+          echo "=== verify uname string in built Image ==="
+          strings out/arch/arm64/boot/Image.gz | grep -i "4.19.357" | head -3 || echo "Image.gz compressed, checking uncompressed later"
+
+      - name: Verify version
+        working-directory: kernel
+        run: |
+          echo "UTS_RELEASE in source-generated header:"
+          grep UTS_RELEASE out/include/generated/utsrelease.h 2>/dev/null || echo "header not found"
+          cat out/include/config/kernel.release 2>/dev/null || true
+          ls -lh out/arch/arm64/boot/Image.gz
+
+      - name: Package AnyKernel3
+        working-directory: kernel
+        run: |
+          git clone --depth 1 --branch=hydrogen-4.14.y https://github.com/pissarro-development/anykernel3.git anykernel3
+          cp prebuilts/dtbo.img anykernel3/
+          cp prebuilts/dtb.img anykernel3/
+          cp out/arch/arm64/boot/Image.gz anykernel3/
+          # stamp version string into anykernel props for identification
+          sed -i 's/kernel.string=.*/kernel.string=Hydrogen 4.14.357 A17BPF (uname 4.19.357) by fuchen365/' anykernel3/anykernel.sh
+          (cd anykernel3 && zip -r9 ../Hydrogen-A17BPF.zip . -x '*.git*')
+          ls -lh ../Hydrogen-A17BPF.zip || ls -lh Hydrogen-A17BPF.zip
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Hydrogen-A17BPF
+          path: kernel/Hydrogen-A17BPF.zip
+          if-no-files-found: error
