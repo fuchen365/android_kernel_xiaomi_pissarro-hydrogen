@@ -1,0 +1,86 @@
+name: Build Hydrogen v3.3 ReSukiSU (A17 BPF fix)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout kernel source (with root submodules)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          submodules: recursive
+          ref: android16-qpr2-root
+          path: kernel
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost "$AGENT_TOOLSDIRECTORY"
+          df -h /
+
+      - name: Install deps
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ccache libncurses-dev flex bison libelf-dev bc zip wget tar xz-utils
+
+      - name: Download AOSP clang r563880c
+        run: |
+          mkdir -p "$HOME/toolchains"
+          cd "$HOME/toolchains"
+          curl -L --retry 3 -o clang.tar.gz \
+            "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/android-16.0.0_r4/clang-r563880c.tar.gz?format=tgz"
+          mkdir -p clang-r563880c
+          tar xzf clang.tar.gz -C clang-r563880c
+          rm -f clang.tar.gz
+          ls "$HOME/toolchains/clang-r563880c/bin/clang"
+
+      - name: ccache
+        uses: actions/cache@v4
+        with:
+          path: /home/runner/.ccache
+          key: ccache-hydrogen-root-resukisu-${{ github.sha }}
+          restore-keys: ccache-hydrogen-root-resukisu-
+
+      - name: Build kernel (ReSukiSU variant)
+        working-directory: kernel
+        run: |
+          export PATH="$HOME/toolchains/clang-r563880c/bin:$PATH"
+          export CC="ccache clang"
+          export ARCH=arm64 SUBARCH=arm64 LLVM=1 LLVM_IAS=1
+          export CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi-
+          ccache -M 5G
+          COMMON="O=out ARCH=$ARCH SUBARCH=$SUBARCH LLVM=1 LLVM_IAS=1 CC=$CC CROSS_COMPILE=$CROSS_COMPILE CROSS_COMPILE_ARM32=$CROSS_COMPILE_ARM32"
+          make $COMMON pissarro_defconfig
+          echo "=== merge ReSukiSU (root) config ==="
+          ./scripts/kconfig/merge_config.sh -m -O out out/.config arch/arm64/configs/root/resukisu.config
+          make $COMMON olddefconfig
+          echo "=== verify root + version config ==="
+          grep -E "CONFIG_KSU=y|CONFIG_KSU_SUSFS=y|CONFIG_ROOT_RSS=y" out/.config
+          make -j$(nproc) $COMMON Image.gz
+
+      - name: Verify version
+        working-directory: kernel
+        run: |
+          echo "UTS_RELEASE:"
+          grep UTS_RELEASE out/include/generated/utsrelease.h 2>/dev/null || true
+          ls -lh out/arch/arm64/boot/Image.gz
+
+      - name: Package AnyKernel3
+        working-directory: kernel
+        run: |
+          git clone --depth 1 --branch=hydrogen-4.14.y https://github.com/pissarro-development/anykernel3.git anykernel3
+          cp prebuilts/dtbo.img anykernel3/
+          cp prebuilts/dtb.img anykernel3/
+          cp out/arch/arm64/boot/Image.gz anykernel3/
+          sed -i 's/kernel.string=.*/kernel.string=Hydrogen v3.3 ReSukiSU A17BPF (uname 4.19.357) by fuchen365/' anykernel3/anykernel.sh
+          (cd anykernel3 && zip -r9 ../Hydrogen-v3.3-ReSukiSU-A17BPF.zip . -x '*.git*')
+          ls -lh ../Hydrogen-v3.3-ReSukiSU-A17BPF.zip
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Hydrogen-v3.3-ReSukiSU-A17BPF
+          path: kernel/Hydrogen-v3.3-ReSukiSU-A17BPF.zip
+          if-no-files-found: error
