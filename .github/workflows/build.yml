@@ -47,18 +47,25 @@ jobs:
         working-directory: kernel
         run: |
           export PATH="$HOME/toolchains/clang-r563880c/bin:$PATH"
-          export CC="ccache clang"
           export ARCH=arm64 SUBARCH=arm64 LLVM=1 LLVM_IAS=1
           export CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi-
           ccache -M 5G
-          COMMON="O=out ARCH=$ARCH SUBARCH=$SUBARCH LLVM=1 LLVM_IAS=1 CC=$CC CROSS_COMPILE=$CROSS_COMPILE CROSS_COMPILE_ARM32=$CROSS_COMPILE_ARM32"
-          make $COMMON pissarro_defconfig
+          # defconfig: no CC override; LLVM=1 picks clang. Avoid "ccache clang"
+          # as a combined CC because kconfig calls $CC with -E/-r and breaks it.
+          make O=out ARCH=arm64 SUBARCH=arm64 LLVM=1 LLVM_IAS=1 \
+            CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
+            pissarro_defconfig
+          test -f out/.config || { echo "defconfig failed: no out/.config"; exit 1; }
           echo "=== merge ReSukiSU (root) config ==="
           ./scripts/kconfig/merge_config.sh -m -O out out/.config arch/arm64/configs/root/resukisu.config
-          make $COMMON olddefconfig
+          make O=out ARCH=arm64 SUBARCH=arm64 LLVM=1 LLVM_IAS=1 \
+            CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
+            olddefconfig
           echo "=== verify root + version config ==="
           grep -E "CONFIG_KSU=y|CONFIG_KSU_SUSFS=y|CONFIG_ROOT_RSS=y" out/.config
-          make -j$(nproc) $COMMON Image.gz
+          make -j$(nproc) O=out ARCH=arm64 SUBARCH=arm64 LLVM=1 LLVM_IAS=1 \
+            CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
+            Image.gz
 
       - name: Verify version
         working-directory: kernel
